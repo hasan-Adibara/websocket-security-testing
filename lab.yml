@@ -1,0 +1,35 @@
+# WebSocket security lab -- one chat socket with no origin check, ~15 min.
+# The lab is a single Python service speaking the RFC 6455 handshake with
+# only the stdlib (handbook-grade implementation, on purpose: you can read
+# every line of the trust decision). The POC's live mode targets this socket.
+#
+# SETUP:
+#   1. python v5-poc\websocket-security-testing-poc.py --selftest
+#   2. docker compose up -d        (socket on :8095)
+#   3. python v5-poc\websocket-security-testing-poc.py ws://127.0.0.1:8095/rt
+#      Expect: 101 with attacker Origin -> CSWSH possible.
+#   4. Open two browser tabs to ws clients (or use wscat), subscribe one to
+#      channel 4812, then send {"op":"sub","ch":4813} on the other session:
+#      the foreign channel's frames arrive -> per-message authorization gap.
+#
+# HOW THE GAP IS BUILT (handler under socket/app.py):
+#   - the upgrade handler echoes any Sec-WebSocket-Key and never reads the
+#     Origin header: one string comparison, missing, is the whole class.
+#   - the message handler routes {"op":"sub","ch":N} straight into the
+#     channel registry with no ownership check: the upgrade was treated as
+#     the authorization.
+#   - frames pushed to a channel include the sender's display name raw, so
+#     the server-push XSS surface is present too.
+#
+# WHAT THIS LAB TEACHES: an authenticated socket is an unauthenticated user
+# until every frame proves otherwise; both halves of the proof are two
+# lines of deliberate omission.
+services:
+  socket:
+    image: python:3.12-alpine
+    container_name: wss-lab-socket
+    ports:
+      - "8095:8095"
+    command: python -u /app/app.py
+    volumes:
+      - ./socket:/app:ro
